@@ -1,0 +1,60 @@
+# FastAPI 웹훅 서버 기본구조 생성 및 모델 글로벌 로딩
+
+**Task ID:** T-009
+**Status:** BACKLOG
+**Importance:** MUST
+**Complexity:** 4/10
+**Urgency:** 8/10
+**Dependencies:** T-006
+
+## Description
+
+### 요구사항
+- 0.0.0.0:3000에서 동작하는 FastAPI 서버 구축
+- 엔드포인트: POST /callback, GET /healthz
+- 서버 시작 시 Whisper/Piper 모델 미리 로딩 및 재사용 구조(Singleton)
+### 구현 세부사항
+- uvicorn으로 프로덕션 개발 구동 `--host 0.0.0.0 --port 3000`
+- 앱 수명주기 이벤트(startup/shutdown) 활용해 모델 로딩/해제
+- 환경변수로 모델명/경로 주입(.env)
+- 동시성 고려: CPU 바운드 작업은 ThreadPoolExecutor로 비동기 오프로딩
+### 의사코드
+```python
+# app.py
+import os
+from fastapi import FastAPI
+from faster_whisper import WhisperModel
+from piper import PiperVoice
+from concurrent.futures import ThreadPoolExecutor
+
+app=FastAPI()
+EXEC=ThreadPoolExecutor(max_workers=os.cpu_count())
+WHISPER=None; PIPER=None
+
+@app.on_event('startup')
+def load_models():
+    global WHISPER, PIPER
+    WHISPER=WhisperModel(os.getenv('WHISPER_MODEL_NAME','small'), device='auto', compute_type='int8')
+    PIPER=PiperVoice.load(os.getenv('PIPER_MODEL_PATH'))
+
+@app.get('/healthz')
+def health():
+    return {'ok':True}
+
+@app.post('/callback')
+async def callback(payload: dict):
+    return {'status':'stub'}
+
+if __name__=='__main__':
+    import uvicorn
+    uvicorn.run('app:app', host='0.0.0.0', port=3000, reload=False)
+```
+### 테스트 전략
+- `curl http://localhost:3000/healthz` 200 응답 확인
+- 서버 시작 로그에서 모델 로딩 시간 측정
+- 동시 5~10 요청 모의로 메모리/CPU 관찰
+
+---
+
+**Created:** 2025-09-04T12:55:12.321Z
+**Updated:** 2025-09-04T12:55:12.321Z

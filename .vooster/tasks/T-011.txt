@@ -1,0 +1,80 @@
+# MCP 서버 설치/환경변수 세팅 및 Asterisk 다이얼플랜 턴기반 루프 구현
+
+**Task ID:** T-011
+**Status:** BACKLOG
+**Importance:** MUST
+**Complexity:** 6/10
+**Urgency:** 8/10
+**Dependencies:** T-005, T-010
+
+## Description
+
+### 요구사항
+- MCP 서버 설치: `npx @grec0/mcp-s2s-asterisk`
+- Asterisk ARI 접근 설정(ari.conf, http.conf)
+- 환경변수: ARI_URL, ARI_USER, ARI_PASSWORD, MCP_CALLBACK_URL(FastAPI /callback)
+- 다이얼플랜: Record()→System(curl)→Playback()의 턴 반복 루프 구현
+### 구현 세부사항
+- Asterisk http.conf: enabled=yes, bindaddr=0.0.0.0, bindport=8088
+- ari.conf: allowed_origins=*, users=mcpari with read/write permissions
+- MCP 서버는 Node.js 20+ 필요, .env에 콜백 URL과 ARI 정보 기입
+- extensions.conf: 각 턴별 타임아웃, 오류 분기, 최대 턴 수 제어
+- 녹음 포맷: wav, 8kHz, mono, 경로 일관성 유지(/var/spool/asterisk/recording)
+### 의사코드
+```ini
+; http.conf
+[general]
+enabled=yes
+bindaddr=0.0.0.0
+bindport=8088
+```
+```ini
+; ari.conf
+[general]
+allowed_origins=*
+
+[mcpari]
+password=<ARI_PASSWORD>
+read_only=no
+; read:all, write:all (간단화)
+```
+```bash
+# MCP 설치
+npm i -g corepack && corepack enable
+npx @grec0/mcp-s2s-asterisk
+
+# MCP .env (pseudo)
+ARI_URL=http://<asterisk_host>:8088/ari
+ARI_USER=mcpari
+ARI_PASSWORD=<ARI_PASSWORD>
+MCP_CALLBACK_URL=http://host.docker.internal:3000/callback
+```
+```asterisk
+; extensions.conf (turn loop pseudo)
+[from-external]
+exten => _X.,1,NoOp(AI START)
+ same => n,Answer()
+ same => n,Set(MAX_TURNS=5)
+ same => n,Set(TURN=1)
+ same => n,Playback(custom/hello)
+ same => n,While($[${TURN} <= ${MAX_TURNS}])
+ same => n,Record(/var/spool/asterisk/recording/in_${UNIQUEID}_${TURN}:wav,3,60,k)
+ same => n,Set(RFILE=/var/spool/asterisk/recording/in_${UNIQUEID}_${TURN}.wav)
+ same => n,Set(RES=${SYSTEM(curl -s -X POST -H 'Content-Type: application/json' -d '{\"audio_path\":\"${RFILE}\"}' http://host.docker.internal:3000/callback)})
+ same => n,Set(JSON_REPLY=${RES})
+ same => n,Set(TTSFILE=${CUT(JSON_REPLY,\":\",-1)}) ; 단순화 예시
+ same => n,Playback(${TTSFILE:0:-4}) ; 확장자 제거
+ same => n,Set(TURN=$[${TURN} + 1])
+ same => n,EndWhile()
+ same => n,Hangup()
+```
+### 테스트 전략
+- `curl http://<asterisk_host>:8088/ari/asterisk/info`로 ARI 접근 확인
+- MCP 서버 로그에서 콜백 라우팅 확인
+- 실제 통화 중 다이얼플랜 로그(VERBOSE)로 턴 증가, 파일 생성/재생 흐름 검증
+- 오류 시 분기(Record 타임아웃, curl 실패) 처리 동작 점검
+
+---
+
+**Created:** 2025-09-04T12:55:12.321Z
+**Updated:** 2025-09-04T12:55:12.321Z

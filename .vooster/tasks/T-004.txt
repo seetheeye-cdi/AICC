@@ -1,0 +1,56 @@
+# macOS 개발 환경 세팅(Homebrew, Python3, Docker Desktop, Node.js 등)
+
+**Task ID:** T-004
+**Status:** BACKLOG
+**Importance:** MUST
+**Complexity:** 3/10
+**Urgency:** 10/10
+**Dependencies:** None
+
+## Description
+
+### 요구사항
+- macOS(Apple Silicon 포함)에서 Homebrew, Python 3.12+, Docker Desktop, Node.js LTS, ffmpeg/sox, git 등 필수 도구 설치
+- 각 도구 버전 확인 및 PATH 설정 점검
+- Docker Desktop 가상화 및 네트워크(host.docker.internal) 확인
+- pnpm/nvm 선택 설치 및 기본 셸(zsh) 설정
+### 구현 세부사항
+- Homebrew 공식 설치 스크립트 이용 후 brew update/doctor 수행
+- Python: `pyenv` 또는 시스템 Python 확인(권장: 3.12.x)
+- Node.js: LTS(20.x 또는 22.x LTS) + pnpm 설치, nvm로 버전 관리
+- Docker Desktop 최신 버전 설치(Moby 엔진, Colima 불필요), 리소스(CPU/RAM) Whisper/Piper 고려하여 6GB+ 메모리 권장
+- 오디오 툴: ffmpeg, sox 설치로 8kHz mono PCM 변환 가능하게 구성
+- 네트워크: host.docker.internal 접근성 테스트 및 방화벽 권한 허용
+### 의사코드
+```bash
+# Homebrew
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+brew update && brew doctor
+
+# 필수 도구
+brew install python@3.12 ffmpeg sox git
+brew install --cask docker
+
+# Node.js LTS + pnpm
+brew install node@20
+corepack enable && corepack prepare pnpm@latest --activate
+
+# 버전 확인
+python3 --version
+node -v
+pnpm -v
+docker --version
+ffmpeg -version
+sox --version
+```
+### 테스트 전략
+- 각 바이너리 버전 출력 검증
+- `docker run hello-world` 성공 여부 확인
+- `ffmpeg -filters` 실행 가능 확인
+- `ping host.docker.internal` 응답 확인
+- macOS 보안 팝업 발생 시 권한 승인 여부 점검
+
+---
+
+**Created:** 2025-09-04T12:55:12.321Z
+**Updated:** 2025-09-04T13:38:33.493Z

@@ -1,0 +1,65 @@
+# Webhook 입력 → STT → 규칙 기반 답변 → TTS 합성 → 파일 경로 반환 및 Asterisk Playback 연동
+
+**Task ID:** T-010
+**Status:** BACKLOG
+**Importance:** MUST
+**Complexity:** 5/10
+**Urgency:** 8/10
+**Dependencies:** T-009, T-007, T-008
+
+## Description
+
+### 요구사항
+- /callback에 전달된 오디오 파일 경로를 읽어 STT 수행
+- 키워드 기반 간단 규칙으로 답변 텍스트 생성(민원 유형 식별/추가 질문)
+- Piper로 8kHz wav 합성 후 파일 경로 반환
+- Asterisk에서 Playback 가능하도록 공유 볼륨 경로 저장
+### 구현 세부사항
+- 입력: JSON {"audio_path":"/path/in/container-or-host"}
+- STT 결과에서 키워드(예: 도로, 소음, 민원, 주소, 이름, 연락처) 탐지해 분기
+- 출력 파일: /var/lib/asterisk/sounds/custom/output.wav (컨테이너와 호스트 볼륨 공유)
+- ffmpeg로 8kHz/mono 보장
+- 오류 처리: 파일 없음/무음/타임아웃 대응 코드
+### 의사코드
+```python
+# app.py (추가)
+from fastapi import HTTPException
+import subprocess, uuid, pathlib
+
+KW = {
+  '도로':'도로 관련 민원이 접수되었습니다. 위치를 말씀해 주세요.',
+  '소음':'소음 민원이 접수되었습니다. 발생 시간과 위치를 알려 주세요.',
+}
+
+def rule_based_reply(text:str)->str:
+    for k,v in KW.items():
+        if k in text:
+            return v
+    return '민원 내용을 조금 더 자세히 말씀해 주시겠어요?'
+
+@app.post('/callback')
+async def callback(payload: dict):
+    ap = payload.get('audio_path')
+    if not ap or not pathlib.Path(ap).exists():
+        raise HTTPException(status_code=400, detail='audio not found')
+    tmp16=f"/tmp/{uuid.uuid4().hex}_16k.wav"
+    subprocess.run(['ffmpeg','-y','-i',ap,'-ac','1','-ar','16000',tmp16],check=True)
+    segs, info = WHISPER.transcribe(tmp16, language='ko', beam_size=5, vad_filter=True)
+    text = ''.join([s.text for s in segs]).strip()
+    reply = rule_based_reply(text)
+    raw=f"/tmp/{uuid.uuid4().hex}_raw.wav"
+    out=f"/var/lib/asterisk/sounds/custom/{uuid.uuid4().hex}.wav"
+    with open(raw,'wb') as f:
+        PIPER.synthesize(reply, f)
+    subprocess.run(['ffmpeg','-y','-i',raw,'-ac','1','-ar','8000',out],check=True)
+    return {'stt':text, 'reply':reply, 'playback_path':out}
+```
+### 테스트 전략
+- 로컬 wav 파일 경로로 `curl -X POST http://localhost:3000/callback -H 'Content-Type: application/json' -d '{"audio_path":"/absolute/path.wav"}'`
+- 응답의 playback_path가 Asterisk 컨테이너 경로와 일치하는지 확인
+- Asterisk CLI에서 `file exists` 및 `Playback(custom/<filename_no_ext>)` 수동 재생 검증
+
+---
+
+**Created:** 2025-09-04T12:55:12.321Z
+**Updated:** 2025-09-04T12:55:12.321Z

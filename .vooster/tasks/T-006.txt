@@ -1,0 +1,45 @@
+# Python 가상환경 생성 및 Whisper/Piper 패키지 설치·모델 준비
+
+**Task ID:** T-006
+**Status:** BACKLOG
+**Importance:** MUST
+**Complexity:** 4/10
+**Urgency:** 8/10
+**Dependencies:** T-004
+
+## Description
+
+### 요구사항
+- 프로젝트 디렉토리에서 Python 가상환경(venv 또는 Poetry) 구성
+- 핵심 패키지 설치: faster-whisper, piper-tts, fastapi, uvicorn, ffmpeg-python, pydub, numpy, soundfile, python-dotenv 등
+- Whisper 모델(small 이상) 및 Piper 한국어 모델(ko_KR-kss-medium) 다운로드/배치
+### 구현 세부사항
+- Python 3.12 기준 venv 생성 또는 Poetry(>=1.8) 사용
+- Apple Silicon의 경우 CTranslate2 백엔드가 `device=auto/metal/cpu` 선택 가능하도록 옵션화
+- 모델 경로를 `.env`로 관리: WHISPER_MODEL_NAME, PIPER_MODEL_PATH
+- ffmpeg 바이너리 경로 확인 및 pydub AudioSegment에서 사용 가능하도록 설정
+### 의사코드
+```bash
+# venv
+python3 -m venv .venv && source .venv/bin/activate
+pip install --upgrade pip wheel
+pip install faster-whisper>=1.0.0 piper-tts fastapi>=0.115 uvicorn[standard]>=0.30 ffmpeg-python pydub numpy soundfile python-dotenv
+
+# Piper 모델 다운로드 (예시)
+mkdir -p models/piper && cd models/piper
+curl -L -O https://github.com/rhasspy/piper/releases/download/v1.2.0/ko_KR-kss-medium.onnx
+curl -L -O https://github.com/rhasspy/piper/releases/download/v1.2.0/ko_KR-kss-medium.onnx.json
+
+# .env 예시
+WHISPER_MODEL_NAME=small
+PIPER_MODEL_PATH=./models/piper/ko_KR-kss-medium.onnx
+```
+### 테스트 전략
+- `python -c "import faster_whisper, piper; print('ok')"`로 임포트 확인
+- `.env` 로딩 확인(`python -c "import os; from dotenv import load_dotenv; load_dotenv(); print(os.getenv('WHISPER_MODEL_NAME'))"`)
+- 모델 파일 존재 여부 및 접근 권한 점검
+
+---
+
+**Created:** 2025-09-04T12:55:12.321Z
+**Updated:** 2025-09-04T12:55:12.321Z

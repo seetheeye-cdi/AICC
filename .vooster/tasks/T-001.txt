@@ -1,0 +1,68 @@
+# UI/UX: 기본 컬러 팔레트 및 타이포그래피 설정
+
+**Task ID:** T-001
+**Status:** BACKLOG
+**Importance:** MUST
+**Complexity:** 8/10
+**Urgency:** 10/10
+**Dependencies:** None
+
+## Description
+
+프로젝트의 전체적인 디자인 시스템 기반을 설정하기 위해 기본 컬러 팔레트와 타이포그래피를 정의하고 적용합니다. 공공기관 서비스로서 신뢰성과 안정감을 주는 색상 체계를 사용하고, 가독성이 높은 폰트를 적용하여 사용자 경험을 향상시키세요.
+
+### 요구사항:
+
+1.  **파일 업데이트**
+    *   YOU MUST update `packages/ui/src/styles/globals.css` file.
+
+2.  **컬러 팔레트 설정**
+    *   아래 제공된 색상 코드를 사용하여 CSS 변수로 컬러 팔레트를 정의하고, `:root`에 추가하세요.
+    *   각 색상에 대해 의미론적 이름(semantic color names)을 사용해야 합니다. (예: `--primary`, `--secondary`, `--destructive`)
+
+    **Primary (주요 색상 - 신뢰, 안정성)**
+    *   `--primary`: `#00529B` (진한 파랑)
+    *   `--primary-foreground`: `#FFFFFF` (흰색)
+
+    **Secondary (보조 색상 - 차분함, 보조 기능)**
+    *   `--secondary`: `#E2E8F0` (밝은 회색)
+    *   `--secondary-foreground`: `#0D1C2E` (어두운 남색)
+
+    **Accent (강조 색상 - 행동 유도, 하이라이트)**
+    *   `--accent`: `#10B981` (선명한 녹색)
+    *   `--accent-foreground`: `#FFFFFF` (흰색)
+
+    **Background & Foreground**
+    *   `--background`: `#F8FAFC` (매우 밝은 회색/거의 흰색)
+    *   `--foreground`: `#020817` (거의 검은색)
+
+    **Semantic Colors**
+    *   `--card`: `#FFFFFF`
+    *   `--card-foreground`: `#020817`
+    *   `--popover`: `#FFFFFF`
+    *   `--popover-foreground`: `#020817`
+    *   `--muted`: `#F1F5F9`
+    *   `--muted-foreground`: `#64748B`
+    *   `--border`: `#E2E8F0`
+    *   `--input`: `#E2E8F0`
+    *   `--ring`: `#00529B`
+    *   `--destructive`: `#EF4444`
+    *   `--destructive-foreground`: `#FFFFFF`
+
+3.  **타이포그래피 및 폰트 설정**
+    *   기본 폰트로 가독성이 뛰어난 'Pretendard' 웹 폰트를 CDN을 통해 import 하세요. `<body>` 태그의 기본 `font-family`로 설정합니다.
+    *   `font-feature-settings`를 적절히 설정하여 가독성을 높이세요.
+    *   기본 `font-size`는 `16px`로, `line-height`는 `1.6`으로 설정하여 쾌적한 리딩 환경을 제공하세요.
+
+MUST Guidelines:
+- only implement what is written in prompt.
+- tidy first.
+
+
+
+  
+
+---
+
+**Created:** 2025-09-04T08:28:10.695Z
+**Updated:** 2025-09-04T13:38:30.151Z

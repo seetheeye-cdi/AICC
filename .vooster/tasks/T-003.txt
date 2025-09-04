@@ -1,0 +1,292 @@
+# DB: AI 콜센터 MVP에 맞는 Prisma 스키마 재구성
+
+**Task ID:** T-003
+**Status:** BACKLOG
+**Importance:** MUST
+**Complexity:** 8/10
+**Urgency:** 8/10
+**Dependencies:** None
+
+## Description
+
+현재 Prisma 스키마는 일반적인 SaaS 구독 모델을 기반으로 하고 있어 'AI 공공 민원 콜센터' MVP의 핵심 데이터 모델과 맞지 않습니다. MVP 범위에 맞춰 통화 기록, 전사 데이터, 관리자 사용자를 중심으로 한 최소한의 스키마로 재구성하세요.
+
+### 요구사항:
+
+1.  **파일 업데이트**
+    *   YOU MUST update `packages/prisma/prisma/schema.prisma` file.
+    *   기존 파일의 내용을 모두 삭제하고 아래의 새로운 스키마 정의를 기반으로 다시 작성하세요.
+
+2.  **Data Flow (데이터 흐름)**
+    *   시민이 전화를 걸면 `Call` 레코드가 생성됩니다.
+    *   통화 중 음성-텍스트 변환(STT) 결과는 `Transcript` 레코드에 저장되며, 해당 `Call`에 연결됩니다.
+    *   웹 콘솔에 접근하는 관리자는 `User` 모델로 관리됩니다. (Clerk 인증 연동)
+    *   통화 녹음 파일 URL은 `Call` 모델에 저장됩니다.
+
+3.  **Database Schema (새로운 데이터베이스 스키마)**
+    *   **`User` Model**: 관리자 정보를 저장합니다. Clerk ID와 연결됩니다.
+    *   **`Call` Model**: 각 통화에 대한 메타데이터(발신자 번호, 통화 시작/종료 시간, 상태, 녹음 파일 URL 등)를 저장합니다.
+    *   **`Transcript` Model**: 통화의 STT 결과를 문장 단위 또는 전체 텍스트로 저장합니다. `Call` 모델과 1:N 관계를 가집니다.
+
+    아래는 재구성할 스키마의 구체적인 내용입니다. 이를 `schema.prisma` 파일에 적용하세요.
+
+    ```prisma
+    // This is your Prisma schema file,
+    // learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+    generator client {
+      provider      = "prisma-client-js"
+      output        = "../generated/prisma"
+      binaryTargets = ["native", "rhel-openssl-3.0.x"]
+    }
+
+    generator zod {
+      provider = "zod-prisma-types"
+    }
+
+    datasource db {
+      provider  = "postgresql"
+      url       = env("DATABASE_URL")
+      directUrl = env("DIRECT_URL")
+    }
+
+    // For Admin Console Users (managed by Clerk)
+    model User {
+      id        String   @id
+      clerkId   String   @unique
+      email     String   @unique
+      username  String?
+      createdAt DateTime @default(now())
+      updatedAt DateTime @updatedAt
+    }
+
+    enum CallStatus {
+      PENDING
+      IN_PROGRESS
+      COMPLETED
+      FAILED
+      CANCELED
+    }
+
+    // Represents a single phone call session
+    model Call {
+      id            String    @id @default(cuid())
+      callerNumber  String    // Caller's phone number
+      callSid       String    @unique // Unique ID from SIP Gateway
+      status        CallStatus @default(PENDING)
+      startedAt     DateTime  @default(now())
+      endedAt       DateTime?
+      duration      Int?      // Duration in seconds
+      recordingUrl  String?   // URL to the call recording in S3
+      
+      transcripts   Transcript[]
+
+      createdAt     DateTime  @default(now())
+      updatedAt     DateTime  @updatedAt
+
+      @@index([callerNumber])
+      @@index([createdAt])
+    }
+
+    // Represents a segment or the full text of a call's transcription
+    model Transcript {
+      id        String    @id @default(cuid())
+      callId    String
+      call      Call      @relation(fields: [callId], references: [id], onDelete: Cascade)
+      
+      sequence  Int       // Sequence number of the transcript segment
+      text      String    // The transcribed text
+      isFinal   Boolean   @default(false) // Whether this is a partial or final transcript
+      
+      createdAt DateTime @default(now())
+
+      @@index([callId])
+    }
+    ```
+
+4.  **Current Schema for Reference (참고용 현재 스키마)**
+    ```prisma
+    // This is your Prisma schema file,
+    // learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+    // Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+    // Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+    generator client {
+      provider      = "prisma-client-js"
+      output        = "../generated/prisma"
+      binaryTargets = ["native", "rhel-openssl-3.0.x"]
+    }
+
+    generator zod {
+      provider = "zod-prisma-types"
+    }
+
+    datasource db {
+      provider  = "postgresql"
+      url       = env("DATABASE_URL")
+      directUrl = env("DIRECT_URL")
+    }
+
+    model User {
+      id       String  @id
+      clerkId  String  @unique
+      email    String  @unique
+      username String?
+
+      createdAt DateTime @default(now())
+      updatedAt DateTime @default(now()) @updatedAt
+
+      subscription     Subscription?
+      paymentHistories PaymentHistory[]
+    }
+
+    enum SubscriptionStatus {
+      ACTIVE
+      CANCELLED
+      EXPIRED
+      UNPAID
+      PAST_DUE
+    }
+
+    enum SubscriptionPaymentMethod {
+      CARD
+      BANK_TRANSFER
+      PAYPAL
+    }
+
+    // Model to manage subscriptions for organizations, tailored for Lemon Squeezy
+    model Subscription {
+      id     String @id
+      userId String @unique
+      user   User   @relation(fields: [userId], references: [id])
+
+      planId String // Plan 모델의 ID를 참조
+      plan   Plan   @relation(fields: [planId], references: [id])
+
+      status SubscriptionStatus
+
+      // Lemon Squeezy specific fields
+      lemonSqueezyId          String                    @unique // The subscription ID from Lemon Squeezy
+      lemonSubscriptionItemId String? // The subscription item ID (for quantity updates)
+      lemonCustomerId         String // The customer ID from Lemon Squeezy
+      lemonOrderId            String                    @unique // The order ID from Lemon Squeezy
+      lemonProductId          String // The product ID from Lemon Squeezy (Lemon Squeezy의 Product ID)
+      lemonVariantId          String // The variant ID from Lemon Squeezy (Lemon Squeezy의 Variant ID)
+      renewsAt                DateTime?                 @db.Timestamptz(3) // When the subscription will renew
+      endsAt                  DateTime?                 @db.Timestamptz(3) // When the subscription is scheduled to end (e.g., after cancellation)
+      paymentMethod           SubscriptionPaymentMethod
+      cardBrand               String? // e.g., "visa", "mastercard", "amex"
+      cardLast4               String? // e.g., "1234"
+
+      createdAt DateTime @default(now())
+      updatedAt DateTime @default(now()) @updatedAt
+    }
+
+    model Plan {
+      id          String  @id
+      title       String // 사용자에게 보여지는 플랜 제목 (예: "개인 프로", "팀 엔터프라이즈")
+      name        String // 내부적으로 사용되는 고유한 플랜 이름 (예: "PERSONAL_PRO", "TEAM_ENTERPRISE")
+      description String? // 플랜에 대한 간략한 설명
+      content     Json? // 플랜의 상세 내용
+      available   Boolean @default(true) // 현재 가입 가능한 플랜인지 여부
+
+      price Decimal @db.Decimal(12, 2) // 플랜 가격
+
+      // Lemon Squeezy Product/Variant ID (선택 사항이지만, Lemon Squeezy 연동 시 유용)
+      lemonSqueezyProductId String
+      lemonSqueezyVariantId String
+
+      subscriptions Subscription[]
+
+      createdAt DateTime @default(now())
+      updatedAt DateTime @default(now()) @updatedAt
+    }
+
+    enum PaymentStatus {
+      SUCCESS
+      FAILED
+      REFUNDED
+      PENDING
+    }
+
+    model WebhookEvent {
+      id          String   @id
+      eventId     String   @unique // LemonSqueezy event ID
+      eventName   String // e.g., "subscription_created", "subscription_payment_success"
+      resourceId  String // The ID of the resource (subscription, invoice, etc.)
+      processedAt DateTime @default(now())
+      payload     Json // Store the full webhook payload for debugging
+
+      createdAt DateTime @default(now())
+
+      @@index([eventName, resourceId])
+      @@index([processedAt])
+    }
+
+    model PaymentHistory {
+      id     String @id
+      userId String
+      user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+      // LemonSqueezy invoice data
+      invoiceId      String @unique // LemonSqueezy invoice ID
+      subscriptionId String // LemonSqueezy subscription ID
+      customerId     String // LemonSqueezy customer ID
+      userEmail      String
+      billingReason  String // "initial", "renewal", "updated", etc.
+
+      // Payment details
+      status          PaymentStatus
+      statusFormatted String // Human readable status from LemonSqueezy
+      currency        String
+      currencyRate    String
+
+      // Amounts (all in cents)
+      subtotal       Int
+      discountTotal  Int
+      tax            Int
+      taxInclusive   Boolean
+      total          Int
+      refundedAmount Int     @default(0)
+
+      // USD amounts for reporting
+      subtotalUsd       Int
+      discountTotalUsd  Int
+      taxUsd            Int
+      totalUsd          Int
+      refundedAmountUsd Int @default(0)
+
+      // Card info (if available)
+      cardBrand    String?
+      cardLastFour String?
+
+      // URLs
+      invoiceUrl String?
+
+      // Metadata
+      testMode   Boolean   @default(false)
+      refundedAt DateTime?
+
+      createdAt DateTime @default(now())
+      updatedAt DateTime @updatedAt
+
+      @@index([userId])
+      @@index([subscriptionId])
+      @@index([status])
+      @@index([createdAt])
+    }
+    ```
+
+MUST Guidelines:
+- only implement what is written in prompt.
+- tidy first.
+
+
+
+  
+
+---
+
+**Created:** 2025-09-04T08:28:10.695Z
+**Updated:** 2025-09-04T08:28:10.695Z

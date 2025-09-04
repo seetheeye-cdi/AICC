@@ -1,0 +1,118 @@
+---
+description:
+globs:
+alwaysApply: true
+---
+**[Re-written TRD]**
+
+# AI 공공 민원 콜센터 MVP – 기술 요구사항 문서(TRD)
+
+## 1. 개요 (Overview)
+
+본 문서는 'AI 공공 민원 콜센터 MVP' 구축에 필요한 핵심 기술 요구사항을 정의한다. 목표는 PRD에 명시된 필수 기능(MUST HAVE)을 4주 내에 구현 가능한, 군더더기 없는(lean) 아키텍처를 설계하는 것이다. 복잡성을 배제하고, 가장 빠르고 안정적으로 파일럿을 론칭하는 데 집중한다.
+
+*   **핵심 목표**: SIP 통신을 통해 24시간 음성 민원을 접수하고, 그 내용을 웹 콘솔에서 조회할 수 있는 최소 기능 제품(MVP) 구현.
+*   **핵심 제약**: 4주 내 파일럿 론칭, 일 평균 50콜 처리, 90% 이상의 콜 접수 성공률.
+*   **기술 원칙**: 관리형 서비스(Managed Service) 우선 활용, 초기 단계의 과도한 최적화(premature optimization) 지양, 입증된 기술 스택 사용.
+
+## 2. 시스템 아키텍처 (System Architecture)
+
+### 2.1. 아키텍처 다이어그램
+
+단순하고 직관적인 4-Tier 아키텍처를 채택한다.
+
+```mermaid
+graph TD
+    subgraph User Layer
+        A[시민 전화]
+        B[민원 담당자]
+    end
+
+    subgraph Infrastructure Layer
+        C[SIP Gateway]
+        D[Web Console <br>(Next.js on Vercel/Cloud)]
+    end
+
+    subgraph Service Layer
+        E[AI Engine <br>(Python/FastAPI on K8s)]
+    end
+
+    subgraph Data & Storage Layer
+        F[Database <br>(Supabase - PostgreSQL)]
+        G[Object Storage <br>(S3-Compatible)]
+        H[3rd-Party API <br>(STT/TTS Vendor)]
+    end
+
+    A -- SIP/RTP --> C
+    C -- Audio Stream --> E
+    E -- REST API --> H
+    E -- Transcript/Metadata --> F
+    C -- Recording File --> G
+    B -- HTTPS --> D
+    D -- API/Realtime --> F
+    D -- Signed URL --> G
+
+```
+
+### 2.2. 핵심 컴포넌트 및 역할
+
+| 컴포넌트 | 역할 | 설명 |
+|---|---|---|
+| **SIP Gateway** | 음성 통화 수신 및 라우팅 | 공공기관의 교환기(PBX)와 연결되는 SIP 트렁크 엔드포인트. 수신된 통화의 오디오 스트림(RTP)을 AI 엔진으로 전달하고, 통화 종료 후 녹취 파일을 S3에 업로드한다. |
+| **AI Engine** | 대화 시나리오 처리 | 실시간 오디오 스트림을 STT API로 전송하고, 반환된 텍스트를 기반으로 간단한 상태 머신(State Machine) 기반의 시나리오를 수행한다. TTS API를 통해 음성 응답을 생성한다. |
+| **Web Console** | 관리자용 인터페이스 | 민원 담당자가 접수된 통화 목록을 확인하고, 통화별 전사 내용과 녹취 파일을 조회/재생하는 웹 애플리케이션. |
+| **Database** | 메타데이터 저장 | 통화 기록(발신자, 시간 등), 전사 텍스트, 녹취 파일 URL 등 정형 데이터를 저장한다. |
+| **Object Storage** | 녹취 파일 저장 | 통화 녹음 원본 파일(.wav 또는 .mp3)을 안전하게 보관한다. |
+
+## 3. 기술 스택 (Technology Stack)
+
+MVP의 빠른 개발과 안정적인 운영을 위해 검증되고 생산성 높은 기술을 선택한다.
+
+| 구분 | 기술 | 선택 이유 |
+|---|---|---|
+| **Web Console** | Next.js 15, TypeScript, shadcn/ui | PRD 명시 스택. 생산성이 높고 안정적인 웹 애플리케이션을 빠르게 구축 가능. |
+| **Database** | Supabase (PostgreSQL) | PRD 명시 스택. BaaS 형태로 DB, 인증, 실시간 API를 제공하여 백엔드 개발 공수를 최소화. |
+| **인증** | Clerk | PRD 명시 스택. Web Console 관리자 인증을 간편하고 안전하게 구현. |
+| **AI Engine** | Python, FastAPI | STT/TTS 벤더 SDK 연동 및 간단한 비즈니스 로직 처리에 가장 효율적인 생태계. |
+| **SIP Gateway** | 오픈소스 SIP 라이브러리 기반의 경량 서비스 | Asterisk와 같은 무거운 솔루션 대신, Rust 또는 Python의 경량 SIP 라이브러리(e.g., PJSIP)를 활용해 MVP에 필요한 최소 기능(수신, 응답, 녹음)만 구현하여 복잡성 최소화. |
+| **인프라** | **Docker**, **Kubernetes (Managed)** | 99.5% 가용성 요구사항 충족을 위한 컨테이너 기반 배포 및 오케스트레이션. AWS EKS, GCP GKE 등 관리형 서비스 사용을 권장. |
+| **클라우드** | 국내 Public Cloud (AWS, GCP, NCP 등) | 데이터 주권(Residency) 및 네트워크 지연(Latency) 최소화를 위해 한국 리전 사용 필수. |
+| **3rd Party** | 외부 STT/TTS API | 자체 모델 구축 대신, 상용 API를 활용하여 한국어 인식 정확도와 개발 속도 확보. |
+
+**[제외된 기술]**
+*   **Redis**: MVP 단계에서는 트래픽이 적어 DB 부하가 낮으므로 캐싱은 불필요. Supabase로 충분히 대응 가능.
+*   **Terraform**: 초기 인프라는 클라우드 콘솔이나 간단한 스크립트로 구축. IaC는 서비스 안정화 이후 도입.
+*   **자체 NLU/분류 엔진**: MVP는 정해진 시나리오만 수행. 복잡한 자연어 이해는 Out of Scope.
+
+## 4. 핵심 기술 요구사항 (Non-Functional Requirements)
+
+| 항목 | 요구사항 | 구현 방안 |
+|---|---|---|
+| **가용성** | 시스템 가동률 ≥ 99.5% | Kubernetes 클러스터에 AI Engine, SIP Gateway를 2대 이상의 Pod로 다중 배포(Multi-AZ). |
+| **성능** | • 평균 응답 대기 시간 ≤ 10초<br>• STT/TTS 지연 ≤ 1초 (Partial Result 기준) | • SIP Gateway와 AI Engine을 한국 리전에 배포하여 네트워크 지연 최소화.<br>• STT API의 스트리밍/실시간 전사 기능 활용. |
+| **보안** | • 전송 데이터 암호화 (In-transit)<br>• 저장 데이터 암호화 (At-rest)<br>• 데이터 한국 내 보관 | • 모든 API 통신 및 웹 접근에 HTTPS(TLS 1.2 이상) 적용.<br>• Supabase 및 S3의 기본 암호화 기능 활성화.<br>• 국내 클라우드 리전 사용. |
+| **로깅** | 구조화된 JSON 로그 | 모든 서비스(Gateway, AI Engine, Web)의 주요 이벤트(콜 시작/종료, 에러 등)를 JSON 형식으로 stdout에 출력하여 Grafana Loki, CloudWatch 등으로 수집. |
+
+## 5. MVP 범위 및 구현 경계 (Scope & Boundaries)
+
+### 5.1. In-Scope (반드시 구현)
+1.  **SIP 통화 수신**: 지정된 번호로 걸려온 SIP `INVITE` 요청을 수락하고 통화 세션을 수립.
+2.  **기본 대화 흐름**: `인사 → 민원 유형 질문 → 정보 요청 → 내용 확인 → 종료`의 고정된 상태 머신(State Machine) 로직 구현.
+3.  **실시간 음성-텍스트 변환**: 통화 중 시민의 발화를 실시간으로 STT API에 스트리밍하여 텍스트로 변환.
+4.  **녹취 및 전사 데이터 저장**: 통화 종료 후, 녹취 파일(.mp3)은 S3로, 통화 메타데이터와 전체 전사 텍스트는 Supabase DB에 저장.
+5.  **기본 관리자 콘솔**: Supabase DB와 연동하여 통화 목록을 보여주고, 특정 통화 선택 시 전사 내용과 S3 녹취 파일 플레이어 제공.
+
+### 5.2. Out-of-Scope (절대 구현 금지)
+*   **고급 대화 관리**: 자유로운 대화(Open-domain)나 문맥을 이해하는 NLU 기능.
+*   **실시간 대시보드 및 통계**: 초기에는 Supabase 콘솔이나 DB 쿼리로 수동 확인.
+*   **자동 장애 복구 및 알림**: 초기 장애는 수동 대응. (e.g., Pod 재시작)
+*   **성능 최적화**: Redis 캐싱, DB 인덱스 튜닝 등은 파일럿 운영 후 병목 지점 확인 시 적용.
+*   **내부 시스템 연동**: CRM 등 외부 시스템 연동 일체 제외.
+
+## 6. 리스크 및 완화 전략 (Risks & Mitigation)
+
+| 리스크 | 심각도 | 완화 전략 |
+|---|---|---|
+| **STT 정확도 저하** | **높음** | 파일럿 기관의 실제 민원 유형과 용어를 기반으로 2개 이상의 상용 STT 벤더를 비교 테스트하고, 최적의 벤더를 선정한다. |
+| **음성 통화 품질 문제** (지연, 끊김) | **중간** | 모든 음성 관련 서비스는 반드시 한국 내 클라우드 리전에 배포한다. 초기 테스트 단계에서 통화 품질(MOS)을 집중적으로 점검한다. |
+| **SIP 연동 복잡성** | **중간** | 상용 솔루션(e.g., Twilio)을 일부 활용하거나, 문서화가 잘 된 경량 오픈소스 라이브러리를 사용하여 직접 구현의 복잡도를 낮춘다. |
